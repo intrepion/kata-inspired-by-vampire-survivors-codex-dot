@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createGame,tick,spawnEnemy,chooseUpgrade,collectChest,createMeta,validateMeta,buyPowerup,WEAPONS,PASSIVES,weaponStats} from '../src/game.js';
+import {createGame,tick,spawnEnemy,chooseUpgrade,collectChest,createMeta,validateMeta,buyPowerup,WEAPONS,PASSIVES,weaponStats} from '../src/game.ts';
 const advance=(s,n=60,input={x:0,y:0})=>{for(let i=0;i<n;i++)tick(s,input,1/60);};
 test('seeded simulations are reproducible',()=>{const a=createGame({seed:42}),b=createGame({seed:42});advance(a,180);advance(b,180);assert.deepEqual(a,b);});
 test('quick stage is five times classic without changing movement',()=>{const a=createGame({mode:'quick'}),b=createGame({mode:'classic'});advance(a,60,{x:1,y:0});advance(b,60,{x:1,y:0});assert.ok(Math.abs(a.time-5)<1e-8);assert.ok(Math.abs(b.time-1)<1e-8);assert.equal(a.player.x,b.player.x);});
