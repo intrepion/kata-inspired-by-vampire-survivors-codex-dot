@@ -1,12 +1,24 @@
+import type { Game, Point, Enemy } from "./game.js";
 import * as THREE from 'three';
 
+type Triple = [number,number,number];
+type DrawState = Partial<Omit<Game,'player'|'enemies'|'gems'|'projectiles'|'loot'|'zones'|'effects'>> & {
+  player?:Point & Partial<Game['player']>;
+  enemies?: (Enemy & {elite?:boolean;hitFlash?:number;flash?:number})[];
+  gems?: (Game['gems'][number] & {xp?:number})[];
+  loot?: (Point & {kind?:string;type?:string})[];
+  projectiles?: (Point & Partial<Game['projectiles'][number]> & {weapon?:string;angle?:number})[];
+  zones?: (Point & {kind?:string;type?:string;weapon?:string;angle?:number;radius?:number;r?:number;life:number;maxLife?:number;delay?:number;area?:number})[];
+  effects?: (Point & {kind?:string;type?:string;weapon?:string;radius?:number;r?:number;range?:number;angle?:number;life:number;maxLife:number})[];
+};
+type Surface = THREE.MeshBasicMaterial | THREE.MeshStandardMaterial;
 // All visual assets are generated here. Gameplay stays in the independent simulation.
 const scratch = new THREE.Object3D();
 const color = new THREE.Color();
-const hash = (x, y, salt = 0) => { const n = Math.sin(x * 127.1 + y * 311.7 + salt * 74.7) * 43758.5453; return n - Math.floor(n); };
+const hash = (x:number, y:number, salt = 0) => { const n = Math.sin(x * 127.1 + y * 311.7 + salt * 74.7) * 43758.5453; return n - Math.floor(n); };
 
-export function createScene(container) {
-  let renderer;
+export function createScene(container:HTMLElement) {
+  let renderer:THREE.WebGLRenderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' }); }
   catch { throw new Error('Nightfall needs WebGL. Please enable hardware acceleration or try a recent browser.'); }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
@@ -25,10 +37,10 @@ export function createScene(container) {
   const moon = new THREE.DirectionalLight(0xb8d5f1, 3.0);
   moon.position.set(-15, 28, -12); scene.add(moon);
   const warm = new THREE.DirectionalLight(0xeebd76, 0.8); warm.position.set(10, 8, 14); scene.add(warm);
-  const geometries = [], materials = [], textures = [];
-  const geo = g => { geometries.push(g); return g; };
-  const mat = (c, options = {}) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.94, ...options }); materials.push(m); return m; };
-  const basic = (c, options = {}) => { const m = new THREE.MeshBasicMaterial({ color: c, ...options }); materials.push(m); return m; };
+  const geometries:THREE.BufferGeometry[] = [], materials:Surface[] = [], textures:THREE.CanvasTexture[] = [];
+  const geo = <T extends THREE.BufferGeometry>(g:T) => { geometries.push(g); return g; };
+  const mat = (c:number, options:THREE.MaterialOptions = {}) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.94, ...options }); materials.push(m); return m; };
+  const basic = (c:number, options:THREE.MaterialOptions = {}) => { const m = new THREE.MeshBasicMaterial({ color: c, ...options }); materials.push(m); return m; };
   const box = geo(new THREE.BoxGeometry(1, 1, 1));
   const sphere = geo(new THREE.IcosahedronGeometry(1, 0));
   const diamond = geo(new THREE.OctahedronGeometry(1, 0));
@@ -41,16 +53,16 @@ export function createScene(container) {
   const red = mat(0x94414d), moss = mat(0x445a3c), ghoul = mat(0x6d8372), bat = mat(0x454354);
   const cyan = mat(0x78dce4, { emissive: 0x29a9c6, emissiveIntensity: 0.85, metalness: 0.3, roughness: 0.25 });
   const flame = basic(0xffd394), white = basic(0xd7faf4);
-  function mesh(g, m, parent = scene, position = [0, 0, 0], scale = [1, 1, 1]) {
+  function mesh<M extends Surface>(g:THREE.BufferGeometry,m:M,parent:THREE.Object3D = scene,position:Triple = [0,0,0],scale:Triple = [1,1,1]) {
     const o = new THREE.Mesh(g, m); o.position.set(...position); o.scale.set(...scale); parent.add(o); return o;
   }
-  function pool(g, m, capacity = 1800) {
+  function pool(g:THREE.BufferGeometry,m:Surface,capacity = 1800) {
     const defaultTint = m.color.getHex(), instanceMaterial = m.clone();
     instanceMaterial.color.set(0xffffff); materials.push(instanceMaterial);
     const o = new THREE.InstancedMesh(g, instanceMaterial, capacity); o.count = 0; o.frustumCulled = false;
     o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(o);
     return { o, n: 0, capacity,
-      put(x, h, z, sx = 1, sy = sx, sz = sx, angle = 0, tint) {
+      put(x:number,h:number,z:number,sx = 1, sy = sx, sz = sx, angle = 0,tint?:number) {
         if (this.n >= capacity) return;
         scratch.position.set(x, h, z); scratch.scale.set(sx, sy, sz); scratch.rotation.set(0, angle, 0); scratch.updateMatrix();
         o.setMatrixAt(this.n, scratch.matrix); o.setColorAt(this.n, color.set(tint ?? defaultTint)); this.n++;
@@ -59,7 +71,7 @@ export function createScene(container) {
     };
   }
   const glowCanvas = document.createElement('canvas'); glowCanvas.width = glowCanvas.height = 64;
-  const ctx = glowCanvas.getContext('2d');
+  const ctx = glowCanvas.getContext('2d')!;
   const gradient = ctx.createRadialGradient(32, 32, 1, 32, 32, 32);
   gradient.addColorStop(0, 'rgba(255,255,255,.8)'); gradient.addColorStop(0.25, 'rgba(255,255,255,.3)'); gradient.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = gradient; ctx.fillRect(0, 0, 64, 64);
@@ -73,8 +85,8 @@ export function createScene(container) {
   const gravePool = pool(box, stone, 500), graveTopPool = pool(box, stone, 500), graveBasePool = pool(box, darkStone, 500);
   const candlePool = pool(cylinder, mat(0xa99a74), 400), flamePool = pool(diamond, flame, 400);
   let terrainKey = '';
-  const permanentFlames = [];
-  function terrain(px, py) {
+  const permanentFlames: {x:number;y:number;h:number}[] = [];
+  function terrain(px:number,py:number) {
     const cx = Math.floor(px / 8), cy = Math.floor(py / 8), key = `${cx},${cy}`;
     if (key === terrainKey) return; terrainKey = key; permanentFlames.length = 0;
     ground.position.set(px, -0.08, py);
@@ -138,16 +150,16 @@ export function createScene(container) {
     camera.left = -span * aspect / 2; camera.right = span * aspect / 2; camera.top = span / 2; camera.bottom = -span / 2;
     camera.updateProjectionMatrix(); renderer.setSize(width, height, false);
   }
-  function render(state = {}, dt = 0.016) {
+  function render(state:DrawState = {}, dt = 0.016) {
     elapsed += Math.min(dt || .016, .1);
-    const p = state.player || { x: 0, y: 0 }, px = p.x || 0, py = p.y || 0;
+    const p:Point & Partial<Game['player']> = state.player || { x: 0, y: 0 }, px = p.x || 0, py = p.y || 0;
     terrain(px, py);
     const follow = 1 - Math.exp(-Math.max(dt, .016) * 9);
     cameraX += (px - cameraX) * follow; cameraY += (py - cameraY) * follow;
     camera.position.set(cameraX, 31, cameraY + 22); camera.lookAt(cameraX, 0, cameraY);
     const moving = Math.hypot(px - lastPx, py - lastPy) > .001; lastPx = px; lastPy = py;
     hero.position.set(px, moving ? Math.abs(Math.sin(elapsed * 14)) * .055 : 0, py);
-    if ((p.facingX || p.facingY) && moving) hero.rotation.y = Math.atan2(p.facingX, p.facingY);
+    if ((p.facingX || p.facingY) && moving) hero.rotation.y = Math.atan2(p.facingX!,p.facingY!);
     hero.visible = state.phase !== 'dead' || Math.sin(elapsed * 7) > -.3;
     heroRing.position.set(px, .035, py);
     glowPool.put(px, .02, py, 3.3, 1, 3.3, 0, 0x796540);
@@ -163,7 +175,7 @@ export function createScene(container) {
       if (Math.abs(x-px) > 38 || Math.abs(z-py) > 33) continue;
       const a = Math.atan2(px-x, py-z), phase = elapsed * 8 + (Number(e.id) || x), bob = Math.sin(phase) * .035;
       const isBat = /bat|swarm/.test(kind), boss = /boss|elite|reaper|death/.test(kind) || e.elite || e.boss;
-      const hit = e.hitFlash > 0 || e.flash > 0;
+      const hit = e.hitFlash! > 0 || e.flash! > 0;
       shadowPool.put(x, .016, z, r * 1.2, 1, r * .75);
       if (isBat) {
         batBodies.put(x, .75 + bob * 3, z, r*.55, r*.6, r*.8, a, hit ? 0xffffff : 0x555264);
@@ -221,7 +233,7 @@ export function createScene(container) {
       for (let i=0;i<8;i++) { const a=elapsed*.4+i*Math.PI/4; bolts.put(px+Math.cos(a)*r,.15+Math.sin(elapsed*2+i)*.07,py+Math.sin(a)*r,.035,.035,.035,0,0xbdd6a2); }
     }
     for (const q of state.zones || []) {
-      if (q.delay > 0) continue;
+      if (q.delay! > 0) continue;
       const kind = String(q.kind || q.type || q.weapon || ''), r = q.radius || q.r || 1, x = q.x ?? px, y = q.y ?? py;
       if (/bible|book/.test(kind)) {
         books.put(x,.65,y,.28,.12,.36,q.angle || elapsed, state.evolved?.bible ? 0x7976b5 : 0x94414d);
@@ -238,7 +250,7 @@ export function createScene(container) {
     }
     for (const q of state.effects || []) {
       const kind = String(q.kind || q.type || q.weapon || ''), r = q.radius || q.r || q.range || 1.5;
-      if (/whip|slash/.test(kind)) whips.put(q.x ?? px,.48,q.y ?? py,r,1,r,q.angle ?? (p.horizontalFacing < 0 ? Math.PI : 0),0xffd29c);
+      if (/whip|slash/.test(kind)) whips.put(q.x ?? px,.48,q.y ?? py,r,1,r,q.angle ?? (p.horizontalFacing! < 0 ? Math.PI : 0),0xffd29c);
       else if (/explosion|nova|ring|hit|level/.test(kind)) effectRings.put(q.x ?? px,.12,q.y ?? py,r,1,r,0,/hit/.test(kind)?0xb15c5c:0xefd5a3);
     }
     bolts.done(); axes.done(); books.done(); effectRings.done(); whips.done();
@@ -253,7 +265,7 @@ export function createScene(container) {
   const observer = new ResizeObserver(resize); observer.observe(container); resize();
   function dispose() {
     observer.disconnect(); geometries.forEach(g=>g.dispose()); materials.forEach(m=>m.dispose()); textures.forEach(t=>t.dispose());
-    scene.traverse(o=>{ if (o.isInstancedMesh) o.dispose(); }); renderer.dispose(); renderer.domElement.remove();
+    scene.traverse(o=>{ if (o.isInstancedMesh) (o as THREE.InstancedMesh<Surface>).dispose(); }); renderer.dispose(); renderer.domElement.remove();
   }
   return { render, resize, dispose, canvas: renderer.domElement, renderer, scene, camera };
 }
