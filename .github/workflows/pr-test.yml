@@ -21,5 +21,9 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - name: Install locked coverage tooling
+        run: npm ci --prefix coverage-tools --ignore-scripts
+      - name: Report authored application coverage
+        run: npm run --prefix coverage-tools report
       - run: node node_modules/playwright/cli.js install --with-deps --only-shell chromium
       - run: npm run test:browser
