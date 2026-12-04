@@ -73,3 +73,31 @@ test('pointer cancellation, visibility pause and session-only earnings preserve 
   click('retry');frame();s=globalThis.fixture.state;
   assert.equal(s.gold,0);assert.equal(s.phase,'playing');assert.equal(Number(get('bank').textContent),17);
 });
+
+test('opening a late reliquary evolves the wand and the final report credits gold once',async()=>{
+  const {get,click,frame,saves}=setup({gold:10});
+  await import('../src/main.js?reliquary');
+  click('start');frame();
+  const state=globalThis.fixture.state;
+  state.time=610;
+  state.weapons={wand:8};state.passives={tome:1};
+  state.xpNeeded=1000;
+  state.loot.push({id:482,kind:'chest',x:state.player.x,y:state.player.y,spawnTime:600});
+  frame();
+  assert.equal(state.phase,'chest');
+  assert.match(get('overlay').innerHTML,/OPEN THE RELIQUARY/);
+  click('open-chest');frame();
+  assert.equal(state.phase,'playing');
+  assert.equal(state.evolved.wand,true);
+  assert.equal(get('overlay').hidden,true);
+  assert.match(get('weapons').innerHTML,/slot evolved/);
+  assert.equal(get('toast').textContent,state.lastReward);
+  state.gold=37;state.deathReached=true;state.player.hp=0;
+  frame();
+  assert.match(get('overlay').innerHTML,/You reached the dawn/);
+  assert.equal(Number(get('bank').textContent),47);
+  assert.equal(saves.at(-1)[1].runs,1);
+  click('to-menu');
+  assert.equal(Number(get('bank').textContent),47);
+  assert.equal(saves.at(-1)[1].runs,1);
+});
