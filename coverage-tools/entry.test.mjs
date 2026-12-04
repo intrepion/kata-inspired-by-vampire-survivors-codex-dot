@@ -101,3 +101,37 @@ test('opening a late reliquary evolves the wand and the final report credits gol
   assert.equal(Number(get('bank').textContent),47);
   assert.equal(saves.at(-1)[1].runs,1);
 });
+
+test('early treasure upgrades a weapon without evolving it, and normal defeat saves the run',async()=>{
+  const {get,click,frame,saves}=setup({gold:6});
+  await import('../src/main.js?early-reliquary');
+  click('start');frame();
+  const state=globalThis.fixture.state;
+  state.time=120;state.weapons={wand:7};state.passives={};state.xpNeeded=1000;
+  state.loot.push({id:483,kind:'chest',x:state.player.x,y:state.player.y,spawnTime:120});
+  frame();assert.equal(state.phase,'chest');
+  click('open-chest');frame();
+  assert.equal(state.phase,'playing');
+  assert.equal(state.weapons.wand,8);
+  assert.notEqual(state.evolved.wand,true);
+  assert.ok(state.gold>=25);
+  assert.equal(get('overlay').hidden,true);
+  state.player.hp=0;frame();
+  assert.match(get('overlay').innerHTML,/A light extinguished/);
+  assert.equal(saves.at(-1)[1].runs,1);
+  assert.equal(saves.at(-1)[1].gold,6+Math.floor(state.gold));
+});
+
+test('leaving during a live run preserves gold without counting a completed run',async()=>{
+  const {click,frame,saves,win,emit}=setup({gold:8});
+  await import('../src/main.js?unload');
+  emit(win,'beforeunload');
+  assert.equal(saves.length,0,'leaving the menu does not write a run');
+  click('start');frame();
+  globalThis.fixture.state.gold=12.75;
+  const n=saves.length;
+  emit(win,'beforeunload');
+  assert.equal(saves.length,n+1);
+  assert.equal(saves.at(-1)[1].gold,20);
+  assert.equal(saves.at(-1)[1].runs,0);
+});
