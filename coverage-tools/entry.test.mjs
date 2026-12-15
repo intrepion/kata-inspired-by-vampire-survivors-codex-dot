@@ -21,7 +21,7 @@ function setup({gold=0,bad=false,rendererError=false,writeError=false}={}){
   };
   const emit=(who,type,props={})=>{const e=Object.assign(new Event(type,{cancelable:true}),props);who.dispatchEvent(e);return e;};
   let now=100; Object.defineProperty(performance,'now',{configurable:true,value:()=>now});
-  const frame=()=>{assert.equal(frames.length,1);frames.shift()(now+=120);};
+  const frame=(elapsed=120)=>{assert.equal(frames.length,1);frames.shift()(now+=elapsed);};
   return {get,win,doc,saves,click,emit,frame};
 }
 test('powerup purchase, keyboard focus and retirement persist correctly',async()=>{
@@ -134,4 +134,107 @@ test('leaving during a live run preserves gold without counting a completed run'
   assert.equal(saves.length,n+1);
   assert.equal(saves.at(-1)[1].gold,20);
   assert.equal(saves.at(-1)[1].runs,0);
+});
+
+test('keyboard directions and modal exits never leak held movement into the next frame',async()=>{
+  const {get,win,doc,click,emit,frame}=setup();
+  await import('../src/main.js?keyboard');
+  assert.equal(emit(win,'keydown',{key:'Tab'}).defaultPrevented,false);
+  emit(win,'keydown',{key:'Escape'}); // menu has nothing to pause
+  assert.notEqual(get('hud').dataset.phase,'paused');
+  click('start');frame();
+  const s=globalThis.fixture.state;
+  const hold=(key,axis,sign)=>{
+    const start=s.player[axis];
+    assert.equal(emit(win,'keydown',{key}).defaultPrevented,true);
+    frame();assert.ok(sign*(s.player[axis]-start)>0);
+    emit(win,'keyup',{key});
+    const stop=s.player[axis];frame();assert.equal(s.player[axis],stop);
+  };
+  hold('ArrowRight','x',1);hold('ArrowLeft','x',-1);
+  hold('ArrowDown','y',1);hold('ArrowUp','y',-1);
+  const x=s.player.x;
+  emit(win,'keydown',{key:'ArrowRight',repeat:true});frame();assert.equal(s.player.x,x);
+  doc.hidden=false;emit(doc,'visibilitychange');assert.equal(s.phase,'playing');
+  emit(win,'keydown',{key:'Escape'});assert.equal(s.phase,'paused');
+  emit(win,'keydown',{key:'Escape'});assert.equal(s.phase,'playing');
+  click('resume');assert.equal(s.phase,'playing');
+  click('help');assert.equal(s.phase,'paused');
+  emit(win,'keydown',{key:'Escape'});assert.equal(s.phase,'playing');
+  click('to-menu');assert.equal(get('menu').hidden,false);
+});
+
+test('max-rank vault, audio unlock and reward choices are reflected in the interface',async()=>{
+  const t=setup({gold:1e6});
+  const {get,win,emit,click,frame}=t;
+  const tones=[];
+  win.webkitAudioContext=class {
+    currentTime=8;
+    destination={};
+    createOscillator(){return {frequency:{},connect(){},start(){tones.push(this.frequency.value)},stop(){}};}
+    createGain(){return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){}};}
+  };
+  await import('../src/main.js?audio-reward');
+  get('background').closest=()=>null;click('background');
+  click('sound');assert.deepEqual(tones,[440]);
+  click('powerups');
+  assert.equal(emit(win,'keydown',{key:'Tab'}).defaultPrevented,false);
+  for(let i=0;i<8;i++)click('buy',{buy:'might'});
+  assert.match(get('overlay').innerHTML,/data-buy="might" disabled/);
+  assert.match(get('overlay').innerHTML,/>MAX</);
+  click('close',{}, {'data-close':''});
+  click('start');frame();
+  const s=globalThis.fixture.state;
+  s.weapons={whip:8,wand:8,knife:8,garlic:8,axe:8,bible:8};
+  s.passives={heart:5,tome:5,bracer:5,candelabrador:5,spellbinder:5,pummarola:5};
+  s.xp=s.xpNeeded;
+  frame();
+  assert.match(get('overlay').innerHTML,/Floor Chicken/);
+  assert.match(get('overlay').innerHTML,/Gold Purse/);
+  emit(win,'keydown',{key:'4'});
+  assert.equal(s.phase,'levelup','unavailable shortcut leaves the dialog open');
+  click('unknown',{upgrade:'not-an-upgrade'});
+  assert.equal(s.phase,'levelup','invalid button leaves the dialog open');
+  click('claim',{upgrade:'gold'});
+  assert.equal(s.phase,'playing');
+  assert.equal(s.gold,50);
+  assert.equal(get('overlay').hidden,true);
+  assert.ok(tones.includes(220)&&tones.includes(660)&&tones.includes(440));
+});
+
+test('entry renders before starting and throttles HUD updates without slowing input',async()=>{
+  const {get,click,frame,win,emit}=setup();
+  await import('../src/main.js?timing');
+  frame();
+  assert.equal(globalThis.fixture.state.time,0);
+  click('start');frame();
+  const s=globalThis.fixture.state;
+  const hud=get('hud').dataset.x;
+  emit(win,'keydown',{key:'d'});
+  frame(32);
+  assert.ok(s.player.x>0);
+  assert.equal(get('hud').dataset.x,hud);
+  frame(90);
+  assert.notEqual(get('hud').dataset.x,hud);
+  const field=get('world');
+  emit(field,'pointerdown',{pointerId:2,clientX:40,clientY:40});
+  emit(field,'pointermove',{pointerId:2,clientX:40,clientY:40});
+  assert.equal(get('joystick').firstElementChild.style.transform,'translate(0px,0px)');
+  emit(field,'pointerup');
+  assert.equal(get('joystick').tags.has('active'),false);
+});
+
+test('level cards escape display text and mark unranked choices as recovery',async()=>{
+  const {get,click,frame}=setup();
+  await import('../src/main.js?card-rendering');
+  click('start');frame();
+  const s=globalThis.fixture.state;
+  s.phase='levelup';
+  s.choices=[{id:'fixture',name:'<Relic & Light>',description:'"Good" or \'gold\'',level:0}];
+  frame();
+  const html=get('overlay').innerHTML;
+  assert.match(html,/&lt;Relic &amp; Light&gt;/);
+  assert.match(html,/&quot;Good&quot; or &#39;gold&#39;/);
+  assert.match(html,/card-type">REWARD/);
+  assert.match(html,/upgrade-rank">RECOVERY/);
 });

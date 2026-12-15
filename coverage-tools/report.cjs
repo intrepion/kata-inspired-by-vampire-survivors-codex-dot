@@ -35,6 +35,7 @@ try{
     const observed=JSON.parse(get(n+'.json'));assert.ok(Object.keys(observed).length);
     for(const [name,v] of Object.entries(observed)){assert.ok(maps[name]);for(const k of ['statementMap','fnMap','branchMap'])assert.deepEqual(v[k],maps[name][k]);coverage.addFileCoverage(v);}
   }
+  if(process.env.NIGHTFALL_COVERAGE_JSON)fs.writeFileSync(process.env.NIGHTFALL_COVERAGE_JSON,JSON.stringify(coverage.toJSON()));
   const {lines,branches}=coverage.getCoverageSummary().toJSON();
   console.log(JSON.stringify({lines,branches,files:Object.fromEntries(coverage.files().map(n=>[n,coverage.fileCoverageFor(n).toSummary().toJSON()]))},null,2));
   console.log('Whole authored app: '+lines.covered+'/'+lines.total+' lines, '+branches.covered+'/'+branches.total+' branches.');
